@@ -1,0 +1,820 @@
+<!-- <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>WebRTC Group Call</title>
+  <style>
+    body { margin:0; font-family:Arial, sans-serif; background:#0f1724; color:#fff; }
+    header { background:#111827; padding:10px; text-align:center; color:#28b6ff; font-weight:bold; }
+    main { display:flex; height:calc(100vh - 60px); }
+    #videos { flex:2; position:relative; background:#111827; display:flex; align-items:center; justify-content:center; }
+    video { border-radius:8px; background:black; }
+    #remoteVideo { width:100%; max-height:100%; }
+    #localVideo { width:200px; position:absolute; bottom:10px; right:10px; border:2px solid #28b6ff; }
+    #chat { flex:1; display:flex; flex-direction:column; background:#0e1722; padding:10px; }
+    #messages { flex:1; overflow-y:auto; margin-bottom:10px; }
+    #messages div { background:#1a2333; padding:6px; border-radius:6px; margin:4px 0; }
+    #chat input { padding:8px; border-radius:6px; border:none; }
+    #controls { text-align:center; margin:10px 0; }
+    button { margin:0 5px; padding:8px 14px; border:none; border-radius:6px; background:#28b6ff; color:#fff; cursor:pointer; }
+    button:hover { background:#1da3e0; }
+  </style>
+</head>
+<body>
+  <header>🌐 WebRTC Classroom</header>
+  <div id="controls">
+    <button onclick="startCall()">Start Call</button>
+    <button onclick="hangUp()">Hang Up</button>
+    <span id="roomInfo"></span>
+  </div>
+  <main>
+    <section id="videos">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </section>
+    <section id="chat">
+      <div id="messages"></div>
+      <input id="chatInput" type="text" placeholder="Type a message...">
+    </section>
+  </main>
+
+  <script>
+    const room = new URLSearchParams(window.location.search).get("room") || Math.random().toString(36).substring(2,8);
+    document.getElementById("roomInfo").textContent = "Room: " + room;
+
+    const ws = new WebSocket("ws://localhost:3000");
+    let pc, dataChannel;
+    const localVideo = document.getElementById("localVideo");
+    const remoteVideo = document.getElementById("remoteVideo");
+    const chatInput = document.getElementById("chatInput");
+    const messages = document.getElementById("messages");
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type:"join", room }));
+    };
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "offer") {
+        await createPeer();
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ws.send(JSON.stringify({ ...answer, room }));
+      } else if (msg.type === "answer") {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+      } else if (msg.type === "candidate") {
+        if (pc) await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+      } else if (msg.type === "chat") {
+        addMessage("Peer", msg.text);
+      }
+    };
+
+    async function createPeer() {
+      if (pc) return;
+      pc = new RTCPeerConnection({
+        iceServers: [
+          { urls:"stun:stun.l.google.com:19302" }
+        ]
+      });
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video:true, audio:true });
+      localVideo.srcObject = stream;
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+      pc.ontrack = (event) => { remoteVideo.srcObject = event.streams[0]; };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          ws.send(JSON.stringify({ type:"candidate", candidate:event.candidate, room }));
+        }
+      };
+
+      dataChannel = pc.createDataChannel("chat");
+      dataChannel.onmessage = (e) => addMessage("Peer", e.data);
+      pc.ondatachannel = (e) => { e.channel.onmessage = (ev) => addMessage("Peer", ev.data); };
+    }
+
+    async function startCall() {
+      await createPeer();
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      ws.send(JSON.stringify({ ...offer, room }));
+      alert("Share this link with your friend: " + window.location.href.split("?")[0] + "?room=" + room);
+    }
+
+    function hangUp() {
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+    }
+
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && chatInput.value.trim()) {
+        const msg = chatInput.value;
+        addMessage("Me", msg);
+        if (dataChannel && dataChannel.readyState === "open") dataChannel.send(msg);
+        ws.send(JSON.stringify({ type:"chat", text:msg, room }));
+        chatInput.value = "";
+      }
+    });
+
+    function addMessage(user,text) {
+      const div = document.createElement("div");
+      div.textContent = user + ": " + text;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+  </script>
+</body>
+</html> -->
+
+
+<!-- <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Smart Class</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #0f1724;
+      color: #fff;
+    }
+
+    header {
+      background: #000;
+      padding: 12px;
+      text-align: center;
+      font-weight: bold;
+      font-size: 18px;
+      color: #28b6ff;
+    }
+
+    #controls {
+      text-align: center;
+      padding: 12px;
+      background: #111827;
+    }
+
+    #controls button {
+      margin: 0 5px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #28b6ff;
+      color: #fff;
+      cursor: pointer;
+      font-weight: bold;
+    }
+
+    #controls button:hover {
+      background: #1da3e0;
+    }
+
+    #main {
+      display: flex;
+      flex-direction: row;
+      height: calc(100vh - 120px);
+    }
+
+    #videos {
+      flex: 2;
+      position: relative;
+      background: #111827;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #chat {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #0e1722;
+      padding: 10px;
+    }
+
+    video {
+      border-radius: 8px;
+      background: black;
+    }
+
+    #remoteVideo {
+      width: 100%;
+      max-height: 100%;
+    }
+
+    #localVideo {
+      width: 200px;
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      border: 2px solid #28b6ff;
+    }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      margin-bottom: 10px;
+    }
+
+    #messages div {
+      background: #1a2333;
+      padding: 6px;
+      border-radius: 6px;
+      margin: 4px 0;
+    }
+
+    #chat input {
+      padding: 8px;
+      border-radius: 6px;
+      border: none;
+    }
+
+    #link-card {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: #111827;
+      border: 2px solid #28b6ff;
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      z-index: 10;
+      display: none;
+    }
+
+    #link-card button {
+      margin-top: 10px;
+      background: #28b6ff;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    @media (max-width: 768px) {
+      #main {
+        flex-direction: column;
+      }
+      #videos {
+        height: 50%;
+      }
+      #chat {
+        height: 50%;
+      }
+      #localVideo {
+        width: 100px;
+        bottom: 8px;
+        right: 8px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>Smart Class by (AC/SC)</header>
+  <div id="controls">
+    <button onclick="startCall()">Start Call</button>
+    <button onclick="hangUp()">Hang Up</button>
+    <span id="roomInfo"></span>
+  </div>
+
+  <div id="main">
+    <div id="videos">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+    <div id="chat">
+      <div id="messages"></div>
+      <input id="chatInput" type="text" placeholder="Type a message..." />
+    </div>
+  </div>
+
+
+  <div id="link-card">
+    <div style="margin-bottom: 10px">🔗 Share this link:</div>
+    <input id="meetingLink" style="width: 100%; padding: 6px; border-radius: 4px" readonly />
+    <button onclick="closeCard()">Close</button>
+  </div>
+
+  <script>
+    const room = new URLSearchParams(window.location.search).get("room") || Math.random().toString(36).substring(2, 8);
+    document.getElementById("roomInfo").textContent = "Room: " + room;
+
+    const ws = new WebSocket("ws://localhost:3000");
+    let pc, dataChannel;
+    const localVideo = document.getElementById("localVideo");
+    const remoteVideo = document.getElementById("remoteVideo");
+    const chatInput = document.getElementById("chatInput");
+    const messages = document.getElementById("messages");
+    const linkCard = document.getElementById("link-card");
+    const meetingLink = document.getElementById("meetingLink");
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: "join", room }));
+    };
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "offer") {
+        await createPeer(false);
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ws.send(JSON.stringify({ ...answer, room }));
+      } else if (msg.type === "answer") {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+      } else if (msg.type === "candidate") {
+        if (pc) await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+      } else if (msg.type === "chat") {
+        addMessage("Peer", msg.text);
+      }
+    };
+
+    async function createPeer(isInitiator = true) {
+      if (pc) return;
+      pc = new RTCPeerConnection({
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+      });
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localVideo.srcObject = stream;
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+      pc.ontrack = (event) => {
+        remoteVideo.srcObject = event.streams[0];
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          ws.send(JSON.stringify({ type: "candidate", candidate: event.candidate, room }));
+        }
+      };
+
+      if (isInitiator) {
+        dataChannel = pc.createDataChannel("chat");
+        dataChannel.onmessage = (e) => addMessage("Peer", e.data);
+      } else {
+        pc.ondatachannel = (e) => {
+          dataChannel = e.channel;
+          dataChannel.onmessage = (e) => addMessage("Peer", e.data);
+        };
+      }
+    }
+
+    async function startCall() {
+      await createPeer(true);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      ws.send(JSON.stringify({ ...offer, room }));
+
+      const link = window.location.href.split("?")[0] + "?room=" + room;
+      meetingLink.value = link;
+      linkCard.style.display = "block";
+    }
+
+    function hangUp() {
+      if (pc) {
+        pc.close();
+        pc = null;
+      }
+    }
+
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && chatInput.value.trim()) {
+        const msg = chatInput.value;
+        addMessage("Me", msg);
+        if (dataChannel && dataChannel.readyState === "open") {
+          dataChannel.send(msg);
+        } else {
+          // Use WebSocket as fallback
+          ws.send(JSON.stringify({ type: "chat", text: msg, room }));
+        }
+        chatInput.value = "";
+      }
+    });
+
+    function addMessage(user, text) {
+      const div = document.createElement("div");
+      div.textContent = `${user}: ${text}`;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function closeCard() {
+      linkCard.style.display = "none";
+    }
+  </script>
+</body>
+</html> -->
+
+<!-- 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Smart Class</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body { margin:0; font-family:Arial, sans-serif; background:#0f1724; color:#fff; }
+    header { background:#000; padding:12px; text-align:center; font-weight:bold; font-size:18px; color:#28b6ff; }
+    #controls { text-align:center; padding:12px; background:#111827; }
+    #controls button { margin:0 5px; padding:10px 16px; border:none; border-radius:6px; background:#28b6ff; color:#fff; cursor:pointer; font-weight:bold; }
+    #controls button:hover { background:#1da3e0; }
+    #main { display:flex; flex-direction:row; height:calc(100vh - 120px); }
+    #videos { flex:2; position:relative; background:#111827; display:flex; align-items:center; justify-content:center; }
+    video { border-radius:8px; background:black; }
+    #remoteVideo { width:100%; max-height:100%; }
+    #localVideo { width:200px; position:absolute; bottom:10px; right:10px; border:2px solid #28b6ff; }
+    #chat { flex:1; display:flex; flex-direction:column; background:#0e1722; padding:10px; }
+    #messages { flex:1; overflow-y:auto; margin-bottom:10px; }
+    #messages div { background:#1a2333; padding:6px; border-radius:6px; margin:4px 0; }
+    #chat input { padding:8px; border-radius:6px; border:none; }
+    #link-card { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); background:#111827; border:2px solid #28b6ff; border-radius:10px; padding:16px; text-align:center; z-index:10; display:none; }
+    #link-card button { margin-top:10px; background:#28b6ff; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; }
+    @media (max-width:768px) { #main { flex-direction:column; } #videos{ height:50%; } #chat{ height:50%; } #localVideo{ width:100px; bottom:8px; right:8px; } }
+  </style>
+</head>
+<body>
+  <header>Chatting</header>
+  <div id="controls">
+    <button onclick="startCall()">Start Call</button>
+    <button onclick="hangUp()">Hang Up</button>
+    <span id="roomInfo"></span>
+  </div>
+
+  <div id="main">
+    <div id="videos">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay playsinline muted></video>
+    </div>
+    <div id="chat">
+      <div id="messages"></div>
+      <input id="chatInput" type="text" placeholder="Type a message..." />
+    </div>
+  </div>
+
+  <div id="link-card">
+    <div style="margin-bottom:10px">🔗 Share this link:</div>
+    <input id="meetingLink" style="width:100%; padding:6px; border-radius:4px" readonly />
+    <button onclick="closeCard()">Close</button>
+  </div>
+
+  <script>
+    const room = new URLSearchParams(window.location.search).get("room") || Math.random().toString(36).substring(2,8);
+    document.getElementById("roomInfo").textContent = "Room: " + room;
+
+    const ws = new WebSocket("ws://localhost:3000");
+    let pc, dataChannel;
+    const localVideo = document.getElementById("localVideo");
+    const remoteVideo = document.getElementById("remoteVideo");
+    const chatInput = document.getElementById("chatInput");
+    const messages = document.getElementById("messages");
+    const linkCard = document.getElementById("link-card");
+    const meetingLink = document.getElementById("meetingLink");
+
+    ws.onopen = () => ws.send(JSON.stringify({ type:"join", room }));
+
+    ws.onmessage = async (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === "offer") {
+        await createPeer(false);
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        ws.send(JSON.stringify({ ...answer, room }));
+      } else if (msg.type === "answer") {
+        await pc.setRemoteDescription(new RTCSessionDescription(msg));
+      } else if (msg.type === "candidate") {
+        if (pc) await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+      }
+    };
+
+    async function createPeer(isInitiator=true) {
+      if (pc) return;
+      pc = new RTCPeerConnection({ iceServers: [{ urls:"stun:stun.l.google.com:19302" }] });
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video:true, audio:true });
+      localVideo.srcObject = stream;
+      stream.getTracks().forEach(track => pc.addTrack(track, stream));
+
+      pc.ontrack = (event) => { remoteVideo.srcObject = event.streams[0]; };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) ws.send(JSON.stringify({ type:"candidate", candidate:event.candidate, room }));
+      };
+
+      if (isInitiator) {
+        dataChannel = pc.createDataChannel("chat");
+        setupDataChannel(dataChannel);
+      } else {
+        pc.ondatachannel = (e) => setupDataChannel(e.channel);
+      }
+    }
+
+    function setupDataChannel(channel) {
+      dataChannel = channel;
+      dataChannel.onmessage = (e) => addMessage("Peer", e.data);
+    }
+
+    async function startCall() {
+      await createPeer(true);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      ws.send(JSON.stringify({ ...offer, room }));
+
+      const link = window.location.href.split("?")[0] + "?room=" + room;
+      meetingLink.value = link;
+      linkCard.style.display = "block";
+    }
+
+    function hangUp() {
+      if (pc) { pc.close(); pc = null; }
+    }
+
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && chatInput.value.trim()) {
+        const msg = chatInput.value;
+        addMessage("Me", msg);
+        if (dataChannel && dataChannel.readyState === "open") {
+          dataChannel.send(msg);
+        }
+        chatInput.value = "";
+      }
+    });
+
+    function addMessage(user, text) {
+      const div = document.createElement("div");
+      div.textContent = `${user}: ${text}`;
+      messages.appendChild(div);
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function closeCard() { linkCard.style.display = "none"; }
+  </script>
+</body>
+</html>
+ -->
+
+
+ <!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Simple WebRTC Room (2 peers)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body{font-family:Arial;background:#0b1220;color:#fff;margin:0;padding:0}
+    header{padding:12px;text-align:center;background:#071028;color:#6ee7ff;font-weight:600}
+    #container{display:flex;height:calc(100vh - 56px)}
+    #left{flex:2;padding:10px;display:flex;flex-direction:column;gap:8px}
+    #videos{flex:1;background:#071428;border-radius:8px;padding:8px;display:flex;align-items:center;justify-content:center;position:relative}
+    video{background:#000;border-radius:6px;max-width:100%;max-height:100%}
+    #local{width:200px;position:absolute;right:10px;bottom:10px;border:2px solid #2dd4bf}
+    #controls{display:flex;gap:8px;justify-content:center}
+    button{padding:8px 12px;border-radius:6px;border:0;background:#06b6d4;color:#012;cursor:pointer;font-weight:600}
+    #chat{flex:1;padding:10px;background:#071223;display:flex;flex-direction:column}
+    #messages{flex:1;overflow:auto;padding:8px;border-radius:6px;background:#071b2a}
+    #messages div{padding:6px;margin:6px 0;border-radius:6px;background:#072634}
+    #inputRow{display:flex;gap:8px;margin-top:8px}
+    input[type=text]{flex:1;padding:8px;border-radius:6px;border:0}
+    .linkBox{margin-top:8px;background:#021620;padding:8px;border-radius:6px}
+  </style>
+</head>
+<body>
+  <header>Simple WebRTC Room (2 peers) — share the room link</header>
+
+  <div id="controls" style="padding:10px">
+    <input id="roomInput" type="text" placeholder="room id (optional)" style="padding:8px;border-radius:6px;border:0"/>
+    <button id="joinBtn">Join Room</button>
+    <button id="startBtn">Start (make offer)</button>
+    <button id="hangBtn">Hang Up</button>
+  </div>
+
+  <div id="container">
+    <div id="left">
+      <div id="videos">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="local" autoplay playsinline muted></video>
+      </div>
+      <div class="linkBox">
+        <div>Room: <span id="roomLabel">—</span></div>
+        <div id="shareRow" style="margin-top:6px">
+          <input id="shareLink" type="text" readonly style="width:70%;padding:6px;border-radius:6px;border:0"/>
+          <button id="copyBtn">Copy</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="chat">
+      <div id="messages"></div>
+      <div id="inputRow">
+        <input id="chatInput" type="text" placeholder="Type message and press Enter" />
+        <button id="sendBtn">Send</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  // CONFIG
+  const SIGNAL_URL = "ws://localhost:3000"; // signaling server
+  let room = new URLSearchParams(location.search).get('room') || null;
+  const ws = new WebSocket(SIGNAL_URL);
+
+  // WebRTC variables
+  let pc = null;
+  let dataChannel = null;
+  let localStream = null;
+
+  // DOM
+  const roomInput = document.getElementById('roomInput');
+  const joinBtn = document.getElementById('joinBtn');
+  const startBtn = document.getElementById('startBtn');
+  const hangBtn = document.getElementById('hangBtn');
+  const roomLabel = document.getElementById('roomLabel');
+  const shareLink = document.getElementById('shareLink');
+  const copyBtn = document.getElementById('copyBtn');
+
+  const localVideo = document.getElementById('local');
+  const remoteVideo = document.getElementById('remoteVideo');
+  const messages = document.getElementById('messages');
+  const chatInput = document.getElementById('chatInput');
+  const sendBtn = document.getElementById('sendBtn');
+
+  function log(msg){ console.log(msg); }
+
+  function addMessage(user, text){
+    const d = document.createElement('div');
+    d.textContent = user + ': ' + text;
+    messages.appendChild(d);
+    messages.scrollTop = messages.scrollHeight;
+  }
+
+  ws.addEventListener('open', () => {
+    log('Signaling connected');
+    if (room) {
+      joinRoom(room);
+    }
+  });
+
+  ws.addEventListener('message', async (ev) => {
+    const data = JSON.parse(ev.data);
+    log('SIGNAL IN', data);
+    const { type } = data;
+
+    if (type === 'offer') {
+      // Received offer -> create answer
+      await ensurePeer(false);
+      await pc.setRemoteDescription(data);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      ws.send(JSON.stringify({ ...answer, type: answer.type, room }));
+    } else if (type === 'answer') {
+      // set remote desc
+      if (!pc) return;
+      await pc.setRemoteDescription(data);
+    } else if (type === 'candidate') {
+      if (!pc) return;
+      try {
+        await pc.addIceCandidate(data.candidate);
+      } catch (err) {
+        console.warn('addIceCandidate error', err);
+      }
+    } else if (type === 'chat') {
+      addMessage('Peer', data.text);
+    }
+  });
+
+  function joinRoom(r){
+    room = r;
+    roomLabel.textContent = room;
+    shareLink.value = location.origin + location.pathname + '?room=' + room;
+    ws.send(JSON.stringify({ type: 'join', room }));
+    roomInput.value = room;
+  }
+
+  joinBtn.addEventListener('click', () => {
+    const r = roomInput.value.trim() || Math.random().toString(36).slice(2,8);
+    joinRoom(r);
+  });
+
+  copyBtn.addEventListener('click', () => {
+    shareLink.select();
+    document.execCommand('copy');
+  });
+
+  // create peer connection and local stream
+  async function ensurePeer(isInitiator = true){
+    if (pc) return;
+    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) ws.send(JSON.stringify({ type:'candidate', candidate: e.candidate, room }));
+    };
+
+    pc.ontrack = (e) => {
+      remoteVideo.srcObject = e.streams[0];
+    };
+
+    pc.onconnectionstatechange = () => {
+      log('PC state:', pc.connectionState);
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        // nothing for now
+      }
+    };
+
+    if (isInitiator) {
+      dataChannel = pc.createDataChannel('chat');
+      setupDataChannel();
+    } else {
+      pc.ondatachannel = (ev) => {
+        dataChannel = ev.channel;
+        setupDataChannel();
+      };
+    }
+
+    // get local media once
+    if (!localStream) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ video:true, audio:true });
+        localVideo.srcObject = localStream;
+        localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      } catch (err) {
+        alert('getUserMedia failed: ' + err.message);
+        throw err;
+      }
+    } else {
+      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+    }
+  }
+
+  function setupDataChannel(){
+    if (!dataChannel) return;
+    dataChannel.onopen = () => log('DataChannel open');
+    dataChannel.onmessage = (e) => addMessage('Peer', e.data);
+    dataChannel.onclose = () => log('DataChannel closed');
+  }
+
+  // Start call (create offer)
+  startBtn.addEventListener('click', async () => {
+    if (!room) {
+      alert('Join a room first (or paste ?room=xyz in URL)');
+      return;
+    }
+    await ensurePeer(true);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    ws.send(JSON.stringify({ ...offer, type: offer.type, room }));
+    // show share link
+    shareLink.value = location.origin + location.pathname + '?room=' + room;
+  });
+
+  // Hangup
+  hangBtn.addEventListener('click', () => {
+    if (pc) {
+      pc.close();
+      pc = null;
+    }
+    if (localStream) {
+      localStream.getTracks().forEach(t => t.stop());
+      localStream = null;
+    }
+    remoteVideo.srcObject = null;
+    localVideo.srcObject = null;
+  });
+
+  // chat send
+  sendBtn.addEventListener('click', sendChat);
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendChat();
+  });
+
+  function sendChat(){
+    const txt = chatInput.value.trim();
+    if (!txt) return;
+    addMessage('Me', txt);
+    // try dataChannel first
+    if (dataChannel && dataChannel.readyState === 'open') {
+      dataChannel.send(txt);
+    } else {
+      // fallback to signaling server broadcast chat
+      ws.send(JSON.stringify({ type:'chat', text: txt, room }));
+    }
+    chatInput.value = '';
+  }
+
+  // if user opened with ?room=, auto-join label
+  if (room) {
+    roomLabel.textContent = room;
+    shareLink.value = location.origin + location.pathname + '?room=' + room;
+  }
+})();
+</script>
+</body>
+</html>
